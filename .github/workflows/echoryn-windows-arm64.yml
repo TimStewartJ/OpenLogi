@@ -1,0 +1,111 @@
+name: Build Windows ARM64 (Echoryn)
+
+on:
+  push:
+    branches:
+      - echoryn/windows-arm64
+  workflow_dispatch:
+
+concurrency:
+  group: echoryn-windows-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-arm64:
+    name: Windows ARM64 (portable zip + MSI)
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: v2-echoryn-arm64
+          cache-targets: false
+
+      - name: Verify MSVC ARM64 libraries
+        shell: pwsh
+        run: |
+          $arm64Libs = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\2022\*\VC\Tools\MSVC\*\lib\arm64" -ErrorAction SilentlyContinue
+          if (-not $arm64Libs) {
+            Write-Host "Installing MSVC ARM64 build tools..."
+            & "C:\Program Files (x86)\Microsoft Visual Studio\Installer\vs_installer.exe" modify `
+              --installPath "C:\Program Files\Microsoft Visual Studio\2022\Enterprise" `
+              --add Microsoft.VisualStudio.Component.VC.Tools.ARM64 `
+              --quiet --norestart --wait
+          } else {
+            Write-Host "Found MSVC ARM64 libs: $($arm64Libs.FullName)"
+          }
+
+      - name: Run targeted unit tests
+        shell: pwsh
+        run: |
+          $env:RUSTFLAGS = "-D warnings"
+          cargo test -p openlogi-inject
+
+      - name: Build OpenLogi Windows ARM64 executables
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release \
+            -p openlogi-desktop \
+            -p openlogi-overlay \
+            -p openlogi-agent \
+            -p openlogi \
+            --target aarch64-pc-windows-msvc
+
+      - name: Package portable ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist, stage, stage\bin | Out-Null
+          Copy-Item target\aarch64-pc-windows-msvc\release\openlogi-desktop.exe stage\OpenLogi.exe
+          Copy-Item target\aarch64-pc-windows-msvc\release\openlogi-overlay.exe stage\openlogi-overlay.exe
+          Copy-Item target\aarch64-pc-windows-msvc\release\openlogi-agent.exe stage\openlogi-agent.exe
+          Copy-Item target\aarch64-pc-windows-msvc\release\openlogi.exe stage\bin\openlogi.exe
+          $staged = (Get-ChildItem stage -Recurse -File).Count
+          if ($staged -ne 4) {
+            Write-Error "expected 4 staged files, found $staged"
+            exit 1
+          }
+          Copy-Item packaging\windows\openlogi-installation.json stage\openlogi-installation.json
+          $shortSha = $env:GITHUB_SHA.Substring(0, 8)
+          Compress-Archive -Path stage\* -DestinationPath "dist\OpenLogi-echoryn-$shortSha-windows-arm64.zip"
+
+      - name: Install WiX 6.0.2 and build ARM64 MSI
+        shell: pwsh
+        run: |
+          $tools = Join-Path $env:RUNNER_TEMP wix
+          dotnet tool install wix --version 6.0.2 --tool-path $tools
+          $env:PATH = "$tools;$env:PATH"
+          wix extension add --global WixToolset.UI.wixext/6.0.2
+          wix extension add --global WixToolset.Util.wixext/6.0.2
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          $gui = Get-Item stage\OpenLogi.exe
+          $overlay = Get-Item stage\openlogi-overlay.exe
+          $agent = Get-Item stage\openlogi-agent.exe
+          $cli = Get-Item stage\bin\openlogi.exe
+          wix build packaging\windows\OpenLogi.wxs `
+            -ext WixToolset.UI.wixext `
+            -ext WixToolset.Util.wixext `
+            -arch arm64 `
+            -d Version=0.9.0.1 `
+            -d ExeFile="$($gui.FullName)" `
+            -d AgentExeFile="$($agent.FullName)" `
+            -d OverlayExeFile="$($overlay.FullName)" `
+            -d CliExeFile="$($cli.FullName)" `
+            -o out\OpenLogi.msi
+          $shortSha = $env:GITHUB_SHA.Substring(0, 8)
+          Copy-Item out\OpenLogi.msi "dist\OpenLogi-echoryn-$shortSha-windows-arm64.msi"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: OpenLogi-echoryn-windows-arm64
+          path: dist/*
+          if-no-files-found: error

@@ -367,6 +367,7 @@ fn fast_hook_gesture_dispatches_the_swipe_before_ending_its_press() {
             ButtonId::Back,
             pressed,
             Some(&mouse),
+            &[],
             &hooks,
             &dispatcher,
             || None,
