@@ -1549,8 +1549,8 @@ mod tests {
         assert_eq!(
             rejected.events,
             [PacedEvent::Send(vec![
-                (VK_CONTROL, false),
-                (VK_MENU, false),
+                (VK_LCONTROL, false),
+                (VK_LMENU, false),
             ])]
         );
         assert_eq!(
@@ -1567,8 +1567,8 @@ mod tests {
         assert_eq!(
             partial.events,
             [
-                PacedEvent::Send(vec![(VK_CONTROL, false), (VK_MENU, false)]),
-                PacedEvent::Send(vec![(VK_CONTROL, true)]),
+                PacedEvent::Send(vec![(VK_LCONTROL, false), (VK_LMENU, false)]),
+                PacedEvent::Send(vec![(VK_LCONTROL, true)]),
             ]
         );
         assert_eq!(
@@ -1584,10 +1584,10 @@ mod tests {
         assert_eq!(
             key_rejected.events,
             [
-                PacedEvent::Send(vec![(VK_CONTROL, false), (VK_MENU, false)]),
+                PacedEvent::Send(vec![(VK_LCONTROL, false), (VK_LMENU, false)]),
                 PacedEvent::Sleep(WORKFLOW_CHORD_MODIFIER_LEAD),
                 PacedEvent::Send(vec![(VK_HOME, false)]),
-                PacedEvent::Send(vec![(VK_MENU, true), (VK_CONTROL, true)]),
+                PacedEvent::Send(vec![(VK_LMENU, true), (VK_LCONTROL, true)]),
             ]
         );
         assert_eq!(
