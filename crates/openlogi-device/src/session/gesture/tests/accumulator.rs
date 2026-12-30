@@ -349,6 +349,33 @@ fn a_held_gesture_commits_a_swipe_and_does_not_also_click() {
 }
 
 #[test]
+fn a_single_swipe_capture_fires_once_per_press_even_after_a_reset() {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut acc = CaptureAccum::new(GestureRepeat::Once);
+    acc.reset();
+
+    for _ in 0..2 {
+        handle_reprog(&mut acc, press(), GESTURE, &[], &[], &tx);
+        stale_report(&mut acc, &tx);
+        acc.backdate_hold_for_test();
+        for _ in 0..3 {
+            let long_stroke = RawControlEvent::RawXy { dx: 1000, dy: 5 };
+            handle_reprog(&mut acc, long_stroke, GESTURE, &[], &[], &tx);
+        }
+        handle_reprog(&mut acc, release(), GESTURE, &[], &[], &tx);
+
+        assert_eq!(
+            next_gesture(&mut rx),
+            Ok(CapturedInput::Gesture(
+                ButtonId::GestureButton,
+                GestureDirection::Right
+            ))
+        );
+        assert!(next_gesture(&mut rx).is_err(), "one press, one swipe");
+    }
+}
+
+#[test]
 fn the_haptic_panel_gestures_when_diverted_for_gestures() {
     // On MX Master 4 the panel (CID 0x01a0) can gesture: its press begins a
     // hold, its contact jump is discarded, and the raw-XY that follows

@@ -438,6 +438,7 @@ pub fn plan_for_device(
                 // Needs the device's wheel capabilities and the settings of
                 // its current link, so the orchestrator fills it in.
                 divert_main_wheel: None,
+                gesture_repeat: config.gesture_repeat(config_key),
                 onboard: None,
                 // Needs to know which sessions the device gets, so the
                 // orchestrator fills it in.

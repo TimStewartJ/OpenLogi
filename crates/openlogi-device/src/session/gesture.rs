@@ -33,7 +33,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use hidpp::feature::hires_wheel::{self, HiResWheelEvent};
 use hidpp::protocol::v20;
-use openlogi_core::binding::{ButtonId, GestureDirection};
+use openlogi_core::binding::{ButtonId, GestureDirection, GestureRepeat};
 use tokio::sync::mpsc;
 use tracing::{debug, info};
 
@@ -203,6 +203,10 @@ pub struct CaptureSpec {
     /// mode along with the divert; `None` leaves the wheel native. Inert on a
     /// device without the feature.
     pub divert_main_wheel: Option<MainWheelDivert>,
+    /// Whether one hold of a gesture source may fire several swipes. The
+    /// accumulator that reads it lives in the session, so changing it re-arms
+    /// the device once.
+    pub gesture_repeat: GestureRepeat,
     /// G-series host mode or onboard profile.
     pub onboard: Option<OnboardTarget>,
     /// Hand every other divertable `0x1b04` control back to the firmware while
@@ -256,7 +260,12 @@ pub async fn run_capture_session(
     if armed.onboard.as_ref().is_some_and(ArmedOnboard::is_host) {
         let _ = host.sink.send(CapturedInput::HostModeEntered);
     }
-    Ok(run_capture(shared, GestureCapture::new(armed), host).await)
+    Ok(run_capture(
+        shared,
+        GestureCapture::new(armed).with_gesture_repeat(spec.gesture_repeat),
+        host,
+    )
+    .await)
 }
 
 /// Gesture capture as [`run_capture`] drives it: the armed controls, and the
@@ -280,6 +289,11 @@ impl GestureCapture {
             thumb_status: Arc::new(Mutex::new(RotationStatus::Inactive)),
             spy_edges: Arc::default(),
         }
+    }
+
+    fn with_gesture_repeat(self, repeat: GestureRepeat) -> Self {
+        *self.accum.lock().unwrap_or_else(PoisonError::into_inner) = CaptureAccum::new(repeat);
+        self
     }
 }
 
@@ -419,7 +433,10 @@ impl ArmedCapture for GestureCapture {
     }
 
     fn reset_input_state(&self) {
-        *self.accum.lock().unwrap_or_else(PoisonError::into_inner) = CaptureAccum::default();
+        self.accum
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .reset();
         // A power cycle ends any roll in progress; carrying it over would
         // swallow the first tap after the reconnect.
         *self

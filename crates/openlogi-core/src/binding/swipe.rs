@@ -79,6 +79,19 @@ pub fn detect_swipe(dx: i32, dy: i32) -> Option<GestureDirection> {
     }
 }
 
+/// Whether one hold of a gesture button may commit more than one swipe.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum GestureRepeat {
+    /// Continued travel fires the direction again every
+    /// [`GESTURE_REPEAT_DISTANCE`], and a rest or a reversal starts another
+    /// swipe (#1652).
+    #[default]
+    Chain,
+    /// Travel after the first committed swipe is ignored until the button is
+    /// released.
+    Once,
+}
+
 /// The mid-swipe state machine shared by both gesture-capture paths: the HID++
 /// HID++ gesture sources (`openlogi-hid`'s `0x1b04` raw-XY divert) and the
 /// OS-hook Middle/Back/Forward buttons (`openlogi-agent-core`'s CGEventTap). A gesture
@@ -117,9 +130,21 @@ pub struct SwipeAccumulator {
     repeat_cross: i32,
     /// When the last motion arrived, to detect the pause that ends a stroke.
     moved_at: Option<Instant>,
+    /// Whether a hold may commit again after `fired`. Configuration, so
+    /// [`Self::begin`] keeps it.
+    mode: GestureRepeat,
 }
 
 impl SwipeAccumulator {
+    /// An idle accumulator whose holds follow `mode`.
+    #[must_use]
+    pub fn new(mode: GestureRepeat) -> Self {
+        Self {
+            mode,
+            ..Self::default()
+        }
+    }
+
     /// Begin a fresh hold, resetting the travel accumulator and commit state.
     pub fn begin(&mut self) {
         self.held_since = Some(Instant::now());
@@ -145,6 +170,11 @@ impl SwipeAccumulator {
     /// commit again; `None` while still too short or not holding.
     pub fn accumulate(&mut self, dx: i32, dy: i32) -> Option<GestureDirection> {
         self.held_since?;
+        // Checked before the rest below clears `last`, which would let the
+        // commit path fire again.
+        if self.fired && self.mode == GestureRepeat::Once {
+            return None;
+        }
         let now = Instant::now();
         if self
             .moved_at
@@ -425,6 +455,21 @@ mod tests {
             fired.extend(acc.accumulate(10, -3));
         }
         assert_eq!(fired, [GestureDirection::Right, GestureDirection::Right]);
+    }
+
+    #[test]
+    fn a_single_swipe_hold_ignores_travel_rest_and_reversal_until_release() {
+        let mut acc = SwipeAccumulator::new(GestureRepeat::Once);
+        for _ in 0..2 {
+            acc.begin();
+            acc.backdate_hold_for_test();
+            assert_eq!(acc.accumulate(120, 0), Some(GestureDirection::Right));
+            assert_eq!(acc.accumulate(2 * GESTURE_REPEAT_DISTANCE, 0), None);
+            acc.rest_for_test();
+            assert_eq!(acc.accumulate(GESTURE_REPEAT_DISTANCE, 0), None);
+            assert_eq!(acc.accumulate(-GESTURE_REPEAT_DISTANCE, 0), None);
+            assert_eq!(acc.end(), None, "a swipe must not also click");
+        }
     }
 
     #[test]

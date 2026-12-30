@@ -107,6 +107,24 @@ fn smooth_wheel_defaults_off_and_roundtrips_per_device() {
 }
 
 #[test]
+fn a_single_swipe_opt_in_roundtrips_and_survives_route_adoption() {
+    use crate::binding::GestureRepeat;
+
+    let route = "receiver:82839805:slot:2";
+    let mut config = Config::default();
+    assert_eq!(config.gesture_repeat(route), GestureRepeat::Chain);
+    config
+        .devices
+        .entry(route.to_owned())
+        .or_default()
+        .gesture_repeat = Some(false);
+    let mut config = write_and_read(&config);
+    let canonical = crate::device_order::PhysicalDeviceKey::parse("unit:4f4c4403").expect("valid");
+    assert!(config.adopt_route(&canonical, route, None));
+    assert_eq!(config.gesture_repeat("unit:4f4c4403"), GestureRepeat::Once);
+}
+
+#[test]
 fn a_smooth_wheel_opt_in_survives_route_adoption() {
     let route = "receiver:82839805:slot:2";
     let mut config = Config::default();

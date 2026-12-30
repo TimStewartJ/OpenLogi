@@ -4,7 +4,7 @@
 
 use std::num::NonZeroU8;
 
-use openlogi_core::binding::{ButtonId, SwipeAccumulator};
+use openlogi_core::binding::{ButtonId, GestureRepeat, SwipeAccumulator};
 use tokio::sync::mpsc;
 use tracing::{debug, trace};
 
@@ -44,8 +44,14 @@ enum HoldState {
 }
 
 /// Begin a hold for `cid`, its swipe accumulator started fresh.
-fn begin_hold(cid: u16, button: ButtonId, overlap: bool, skip_first_raw_xy: bool) -> HoldState {
-    let mut swipe = SwipeAccumulator::default();
+fn begin_hold(
+    cid: u16,
+    button: ButtonId,
+    overlap: bool,
+    skip_first_raw_xy: bool,
+    repeat: GestureRepeat,
+) -> HoldState {
+    let mut swipe = SwipeAccumulator::new(repeat);
     swipe.begin();
     HoldState::Holding {
         cid,
@@ -72,6 +78,24 @@ pub(super) struct CaptureAccum {
     /// Diverted standard-button and wheel-hold CIDs held in the last event,
     /// in press order.
     buttons_down: Vec<u16>,
+    /// Whether one hold may fire several swipes. Configuration, so
+    /// [`Self::reset`] keeps it.
+    repeat: GestureRepeat,
+}
+
+impl CaptureAccum {
+    /// An empty accumulator whose holds follow `repeat`.
+    pub(super) fn new(repeat: GestureRepeat) -> Self {
+        Self {
+            repeat,
+            ..Self::default()
+        }
+    }
+
+    /// Forget all input state, as after a power cycle.
+    pub(super) fn reset(&mut self) {
+        *self = Self::new(self.repeat);
+    }
 }
 
 #[cfg(test)]
@@ -175,6 +199,7 @@ impl CaptureAccum {
                                 button,
                                 held.len() > 1,
                                 !self.gestures_down.contains(&cid),
+                                self.repeat,
                             ),
                             None => HoldState::Idle,
                         }

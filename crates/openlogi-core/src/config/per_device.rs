@@ -15,7 +15,7 @@ use super::{
 };
 use crate::binding::{
     Action, ActionRingConfig, ActionRingIcon, ActionRingSize, ActionRingSlot, Binding, ButtonId,
-    GKeyProfile, GamingLayout, KeypadPage, RingAction, default_binding_on,
+    GKeyProfile, GamingLayout, GestureRepeat, KeypadPage, RingAction, default_binding_on,
 };
 use crate::hid::{Dpi, PointerSpeed, ReportRate};
 
@@ -746,6 +746,16 @@ impl Config {
     #[must_use]
     pub fn smooth_wheel(&self, device_key: &str) -> bool {
         self.devices.get(device_key).is_some_and(|d| d.smooth_wheel)
+    }
+
+    /// Whether one hold of `device_key`'s gesture buttons may fire several
+    /// swipes. Both capture paths read the setting here.
+    #[must_use]
+    pub fn gesture_repeat(&self, device_key: &str) -> GestureRepeat {
+        match self.devices.get(device_key).and_then(|d| d.gesture_repeat) {
+            Some(false) => GestureRepeat::Once,
+            Some(true) | None => GestureRepeat::Chain,
+        }
     }
 
     /// Turn `device_key`'s diverted smooth wheel on or off.

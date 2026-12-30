@@ -13,7 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use openlogi_core::binding::{
-    Action, Binding, ButtonId, GestureDirection, SwipeAccumulator, default_binding,
+    Action, Binding, ButtonId, GestureDirection, GestureRepeat, SwipeAccumulator, default_binding,
 };
 use openlogi_core::config::KeyTrigger;
 use openlogi_hid::DeviceRoute;
@@ -61,6 +61,8 @@ pub struct HookMaps {
     /// Devices with a G-Shift button held, set by HID++ capture. Survives map
     /// rebuilds like `diverted_buttons`.
     pub(crate) shift_held: BTreeSet<String>,
+    /// Whether one hold on the selected device may fire several swipes.
+    pub(crate) gesture_repeat: GestureRepeat,
 }
 
 impl HookMaps {
@@ -167,8 +169,8 @@ struct GestureHold {
 
 impl GestureHold {
     /// Hold the press the accepted lifecycle `Down` returned.
-    fn new(press: PressToken, now: Instant) -> Self {
-        let mut swipe = SwipeAccumulator::default();
+    fn new(press: PressToken, now: Instant, repeat: GestureRepeat) -> Self {
+        let mut swipe = SwipeAccumulator::new(repeat);
         swipe.begin();
         Self {
             started_at: now,
@@ -511,12 +513,12 @@ fn handle_button(
     }
     // `try_read` only: a blocking read on the tap thread freezes every pointer
     // event while a config rebuild holds the write lock. Fail open if unavailable.
-    let (binding, is_gesture, pointer, diverted) =
-        hooks.try_read().map_or((None, false, None, None), |maps| {
+    let (binding, gesture, pointer, diverted) =
+        hooks.try_read().map_or((None, None, None, None), |maps| {
             let (binding, is_gesture) = maps.press_binding(id);
             (
                 binding,
-                is_gesture,
+                is_gesture.then_some(maps.gesture_repeat),
                 maps.pointer_press(id),
                 maps.diverted_press(id, device),
             )
@@ -527,7 +529,7 @@ fn handle_button(
             id,
             device,
             binding,
-            is_gesture,
+            gesture,
             ActionDispatchTarget::for_pointer(pointer, capture_safari_pid),
             dispatcher,
         ),
@@ -548,16 +550,16 @@ fn handle_button(
 }
 
 /// Offer a press the hook may remap to the runtime, returning the phase it
-/// enters.
+/// enters. `gesture` is set when the button is in gesture mode.
 fn start_press(
     id: ButtonId,
     device: Option<&EventDevice>,
     binding: Option<Binding>,
-    is_gesture: bool,
+    gesture: Option<GestureRepeat>,
     target: ActionDispatchTarget,
     dispatcher: &ActionDispatcher,
 ) -> PressPhase {
-    if is_gesture {
+    if let Some(repeat) = gesture {
         // A refused admission — a second gesture button, or the same button
         // from another device, pressed mid-hold — falls through to the
         // single-action path: the first hold wins and this press still means
@@ -572,7 +574,7 @@ fn start_press(
                 return dispatcher
                     .try_hook_button_down(device, id, None, target)
                     .map_or(PressPhase::Passthrough, |press| PressPhase::HeldAsGesture {
-                        hold: GestureHold::new(press, now),
+                        hold: GestureHold::new(press, now, repeat),
                     });
             }
         }
