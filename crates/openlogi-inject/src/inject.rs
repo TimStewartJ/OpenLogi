@@ -279,22 +279,22 @@ impl HeldOutput {
         (up, down)
     }
 
-    /// Claim temporary ownership of `modifiers` around keys `already_down`
-    /// outside OpenLogi, returning the modifiers this caller must press.
+    /// Claim temporary ownership of `keys` around keys `already_down` outside
+    /// OpenLogi, returning the ones no hold had pressed yet.
     ///
-    /// Paired with [`Self::release_modifiers`]: while claimed, another hold
-    /// cannot release a shared modifier early, and a hold that starts meanwhile
-    /// inherits ownership instead of marking the injected key `AlreadyDown`.
+    /// Paired with [`Self::release_keys`]: while claimed, another hold cannot
+    /// release a shared key early, and a hold that starts meanwhile inherits
+    /// ownership instead of marking the injected key `AlreadyDown`.
     #[cfg(target_os = "windows")]
-    fn claim_modifiers(&mut self, modifiers: &[HeldKey], already_down: &[HeldKey]) -> Vec<HeldKey> {
-        self.transition_keys(&[], modifiers, already_down).1
+    fn claim_keys(&mut self, keys: &[HeldKey], already_down: &[HeldKey]) -> Vec<HeldKey> {
+        self.transition_keys(&[], keys, already_down).1
     }
 
-    /// Release one temporary claim acquired via [`Self::claim_modifiers`],
-    /// returning the modifiers whose last posted owner just dropped.
+    /// Release one temporary claim acquired via [`Self::claim_keys`], returning
+    /// the keys whose last posted owner just dropped.
     #[cfg(target_os = "windows")]
-    fn release_modifiers(&mut self, modifiers: &[HeldKey]) -> Vec<HeldKey> {
-        self.transition_keys(modifiers, &[], &[]).0
+    fn release_keys(&mut self, keys: &[HeldKey]) -> Vec<HeldKey> {
+        self.transition_keys(keys, &[], &[]).0
     }
 
     /// Whether a held chord keeps `key` down.
@@ -972,7 +972,7 @@ fn with_held_output<R>(post: impl FnOnce(&HeldOutput) -> R) -> R {
 /// lock that orders held-chord edges.
 ///
 /// Used by Windows workflow chord pacing so a multi-phase chord holds
-/// temporary ownership of its modifiers in [`HeldOutput`] across sleeps
+/// temporary ownership of its keys in [`HeldOutput`] across sleeps
 /// without keeping the mutex locked while sleeping.
 #[cfg(target_os = "windows")]
 fn with_held_output_mut<R>(post: impl FnOnce(&mut HeldOutput) -> R) -> R {
